@@ -4,7 +4,12 @@
 > - After a failure it tries again after 30 minutes instead of 2.5 hours.
 > - While it shows older dates, the attribute `error` of the sensors is `true`.
 >
-> To install it, remove Afvalinfo in HACS (keep the integration under Devices & Services), add this repository under **HACS > Custom repositories** as an **Integration**, download it and restart Home Assistant.
+> To switch from the original in Home Assistant 2026.11 or newer:
+>
+> 1. Note your settings: **Devices & services > Afvalinfo > ⋮ > Reconfigure**.
+> 2. In the **Marketplace**, uninstall Afvalinfo with **Delete and uninstall**.
+> 3. Choose **Add from link**, enter this repository and install it.
+> 4. Restart Home Assistant, then add the Afvalinfo integration again with the same **ID**. Your entities then get their old names back.
 
 ## Home Assistant sensor component/integration for waste collectors in the Netherlands
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
