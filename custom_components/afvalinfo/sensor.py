@@ -13,7 +13,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.util import Throttle, slugify
+from homeassistant.helpers.storage import Store
+from homeassistant.util import Throttle, dt as dt_util, slugify
 
 from .const.const import (
     _LOGGER,
@@ -39,8 +40,10 @@ from .const.const import (
     CONF_STREET_NUMBER_SUFFIX,
     DOMAIN,
     MIN_TIME_BETWEEN_UPDATES,
+    RETRY_TIME_AFTER_FAILURE,
     SENSOR_PREFIX,
     SENSOR_TYPES,
+    STORAGE_VERSION,
 )
 from .location.trashapi import TrashApiAfval
 from .sensortoday import AfvalInfoTodaySensor
@@ -113,12 +116,15 @@ async def async_setup_entry(
         True,  # get_whole_year altijd True
         resourcesMinusTodayAndTomorrow,
         get_cleanprofs_data,
+        get_store(hass, config_entry.entry_id),
     )
 
-    await data.async_update()
-
     # Sla het data object op zodat de calendar het kan hergebruiken
+    # (before the first update, so a slow API can't keep the calendar from loading)
     hass.data[DOMAIN][config_entry.entry_id]["data"] = data
+
+    await data.async_load()
+    await data.async_update()
 
     _LOGGER.info(
         "[afvalinfo.sensor] Data object stored for entry: %s",
@@ -202,6 +208,24 @@ async def async_setup_entry(
     ]
 
 
+def get_store(hass, entry_id):
+    """The file in .storage that keeps the last known dates of an entry."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
+
+
+def upcoming_dates(waste_array):
+    """The collections that are still to come, without the diftar data."""
+    today = dt_util.now().strftime("%Y-%m-%d")
+    return [
+        waste_data
+        for waste_data in waste_array or []
+        if any(
+            waste_type in SENSOR_TYPES and collection_date >= today
+            for waste_type, collection_date in waste_data.items()
+        )
+    ]
+
+
 class AfvalinfoData:
     def __init__(
         self,
@@ -213,8 +237,15 @@ class AfvalinfoData:
         get_whole_year,
         resources,
         get_cleanprofs_data,
+        store,
     ):
         self.data = None
+        # True when the last update gave no dates and self.data holds older ones
+        self.update_failed = False
+        self._last_known = []
+        self._store = store
+        self._updating = False
+        self._next_update = None
         self.location = location
         self.postcode = postcode
         self.street_number = street_number
@@ -224,21 +255,81 @@ class AfvalinfoData:
         self.resources = resources
         self.get_cleanprofs_data = get_cleanprofs_data
 
-    # This will make sure that we can't execute it more often
-    # than the MIN_TIME_BETWEEN_UPDATES
-    @Throttle(MIN_TIME_BETWEEN_UPDATES)
-    async def async_update(self):
-        # Haal data op van de API
-        self.data = await TrashApiAfval().get_data(
+    @property
+    def _request(self):
+        """What the dates were asked for, so that a change makes the old ones invalid."""
+        return [
             self.location,
             self.postcode,
             self.street_number,
             self.street_number_suffix,
             self.diftar_code,
-            self.get_whole_year,
-            self.resources,
+            sorted(self.resources),
             self.get_cleanprofs_data,
-        )
+        ]
+
+    async def async_load(self):
+        """Read the dates that were known before Home Assistant restarted."""
+        stored = await self._store.async_load()
+        if stored and stored["request"] == self._request:
+            self._last_known = stored["dates"]
+            self.data = upcoming_dates(self._last_known)
+
+    async def async_update(self):
+        """Get the dates, at most once per MIN_TIME_BETWEEN_UPDATES.
+
+        The API regularly fails or returns nothing for an address that did work before.
+        The last known dates then stay in use until the API works again.
+        """
+        if self._updating:
+            return
+        if self._next_update and dt_util.utcnow() < self._next_update:
+            if self.update_failed:
+                # The old dates can be in use for days, so drop the ones that have passed
+                self.data = upcoming_dates(self._last_known)
+            return
+
+        self._updating = True
+        try:
+            # Haal data op van de API
+            new_data = await TrashApiAfval().get_data(
+                self.location,
+                self.postcode,
+                self.street_number,
+                self.street_number_suffix,
+                self.diftar_code,
+                self.get_whole_year,
+                self.resources,
+                self.get_cleanprofs_data,
+            )
+            await self._async_process(new_data)
+        finally:
+            self._updating = False
+
+    async def _async_process(self, new_data):
+        last_known = upcoming_dates(self._last_known)
+        no_dates = not upcoming_dates(new_data)
+
+        # No dates at all is only an error if there should have been some
+        if new_data is False or (no_dates and last_known):
+            if not self.update_failed and last_known:
+                _LOGGER.warning(
+                    "No dates from the Afvalinfo API, keeping the %d last known dates",
+                    len(last_known),
+                )
+            self.data = last_known
+            self.update_failed = True
+            self._next_update = dt_util.utcnow() + RETRY_TIME_AFTER_FAILURE
+            return
+
+        self.data = new_data
+        self.update_failed = False
+        self._next_update = dt_util.utcnow() + MIN_TIME_BETWEEN_UPDATES
+        if new_data != self._last_known:
+            self._last_known = new_data
+            await self._store.async_save(
+                {"request": self._request, "dates": new_data}
+            )
 
 
 class AfvalinfoSensor(Entity):
@@ -313,7 +404,7 @@ class AfvalinfoSensor(Entity):
         """
         await self.data.async_update()
         waste_array = self.data.data
-        self._error = False
+        self._error = self.data.update_failed
 
         # Loop through all the dates to put the dates in the whole_year_dates attribute
         if self._get_whole_year == True:

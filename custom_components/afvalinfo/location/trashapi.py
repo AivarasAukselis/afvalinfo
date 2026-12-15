@@ -1,11 +1,12 @@
 import asyncio
+from functools import partial
 from datetime import date, datetime
 import urllib.error
 import urllib.request
 
 import requests
 
-from ..const.const import _LOGGER, SENSOR_LOCATIONS_TO_URL
+from ..const.const import _LOGGER, REQUEST_TIMEOUT, SENSOR_LOCATIONS_TO_URL
 
 
 class TrashApiAfval:
@@ -34,10 +35,12 @@ class TrashApiAfval:
             )
 
             loop = asyncio.get_event_loop()
-            future = loop.run_in_executor(None, requests.get, API_ENDPOINT)
+            future = loop.run_in_executor(
+                None, partial(requests.get, API_ENDPOINT, timeout=REQUEST_TIMEOUT)
+            )
             r = await future
+            r.raise_for_status()
 
-            # r = await requests.get(url=API_ENDPOINT, timeout=10)
             dataList = r.json()
 
             # Place all possible values in the dictionary even if they are not necessary
@@ -98,9 +101,12 @@ class TrashApiAfval:
         except urllib.error.URLError as exc:
             _LOGGER.error("Error occurred while fetching data: %r", exc.reason)
             return False
-        except Exception:
+        except Exception as exc:
             _LOGGER.error(
-                """Error occurred. Please check the address with postcode: %r and huisnummer: %r%r on the website of your local waste collector in the gemeente: %r. It's probably a faulty address or the website of the waste collector is unreachable. If the address is working on the website of the local waste collector and this error still occurred, please report the issue in the Github repository https://github.com/heyajohnny/afvalinfo with details of the location that isn't working""",
+                """Error occurred (%s). Please check the address with postcode: %r and huisnummer: %r%r on the website of your local waste collector in the gemeente: %r. It's probably a faulty address or the website of the waste collector is unreachable. If the address is working on the website of the local waste collector and this error still occurred, please report the issue in the Github repository https://github.com/heyajohnny/afvalinfo with details of the location that isn't working""",
+                type(exc).__name__
+                if getattr(exc, "response", None) is None
+                else f"HTTP {exc.response.status_code}",
                 postcode,
                 street_number,
                 street_number_suffix,

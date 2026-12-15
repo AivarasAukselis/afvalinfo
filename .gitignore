@@ -7,3 +7,5 @@
 !custom_components/*
 !example/
 !example/*
+!tests/
+!tests/test_last_known_dates.py

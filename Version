@@ -214,3 +214,4 @@ version: 2.2.3  20250822 - Fix for deprecated async_forward_entry_setup
 version: 2.2.4  20250824 - Added all_day calendar items option
 version: 2.2.5  20260128 - Removed old district code
 version: 2.2.6  20260128 - Fix reconfigure
+version: 2.2.7.1 20261215 - Fork: keep the last known dates when the API fails

@@ -95,3 +95,10 @@ ATTR_WHOLE_YEAR_DATES = "whole_year_dates"
 _LOGGER = logging.getLogger(__name__)
 
 MIN_TIME_BETWEEN_UPDATES = timedelta(hours=2, minutes=30)
+# After a failed update, don't wait the full time before the next attempt
+RETRY_TIME_AFTER_FAILURE = timedelta(minutes=30)
+# Seconds to wait for the API: (connect, read). Together they must stay below the
+# 60 seconds after which Home Assistant cancels the setup of the sensors
+REQUEST_TIMEOUT = (10, 40)
+
+STORAGE_VERSION = 1

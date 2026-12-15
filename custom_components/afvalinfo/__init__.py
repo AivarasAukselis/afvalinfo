@@ -1,4 +1,5 @@
 from .const.const import _LOGGER, DOMAIN
+from .sensor import get_store
 
 from homeassistant import config_entries
 from homeassistant.const import Platform
@@ -115,6 +116,8 @@ async def async_remove_entry(
 
     if DOMAIN in hass.data and entry.entry_id in hass.data[DOMAIN]:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+
+    await get_store(hass, entry.entry_id).async_remove()
 
 
 async def async_unload_entry(

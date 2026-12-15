@@ -185,7 +185,9 @@ class AfvalinfoCalendarEntity(CalendarEntity):
             return event_date >= compare_date
 
     async def async_get_events(self, hass, start_date, end_date):
-        await self.async_update()
+        # Don't call the API here: when it is slow, the calendar would stay empty
+        # until it answers. Home Assistant already polls async_update every minute
+        self._events = self._get_events_from_data()
         filtered = [
             event
             for event in self._events

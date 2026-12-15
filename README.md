@@ -1,3 +1,11 @@
+> **About this fork.** This is [heyajohnny/afvalinfo](https://github.com/heyajohnny/afvalinfo) 2.2.7 with one fix: the calendar and sensors no longer lose their dates when the trash API fails.
+>
+> - The last known dates stay in use until the API works again, also after a restart of Home Assistant.
+> - After a failure it tries again after 30 minutes instead of 2.5 hours.
+> - While it shows older dates, the attribute `error` of the sensors is `true`.
+>
+> To install it, remove Afvalinfo in HACS (keep the integration under Devices & Services), add this repository under **HACS > Custom repositories** as an **Integration**, download it and restart Home Assistant.
+
 ## Home Assistant sensor component/integration for waste collectors in the Netherlands
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
 
